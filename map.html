@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="bg">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>София Транспорт - Реално Време</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body,
+      html {
+        height: 100%;
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      }
+
+      #map {
+        width: 100%;
+        height: 100vh;
+        background: #1a1a2e;
+      }
+
+      /* Dark theme за картата */
+      .leaflet-container {
+        background: #0f0f1e;
+      }
+
+      /* Header panel */
+      .info-panel {
+        position: absolute;
+        top: 20px;
+        left: 60px;
+        z-index: 1000;
+        background: rgba(26, 26, 46, 0.95);
+        padding: 15px 25px;
+        border-radius: 12px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+        color: #fff;
+        backdrop-filter: blur(10px);
+      }
+
+      .info-panel h2 {
+        font-size: 18px;
+        margin-bottom: 8px;
+        color: #4ecdc4;
+      }
+
+      .info-panel p {
+        font-size: 13px;
+        color: #aaa;
+        margin: 0;
+      }
+
+      .vehicle-count {
+        font-size: 24px;
+        font-weight: bold;
+        color: #4ecdc4;
+        margin-top: 5px;
+      }
+
+      /* Custom popup styling */
+      .leaflet-popup-content-wrapper {
+        background: rgba(26, 26, 46, 0.95);
+        color: #fff;
+        border-radius: 8px;
+        padding: 10px;
+      }
+
+      .leaflet-popup-content {
+        margin: 8px;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      .leaflet-popup-tip {
+        background: rgba(26, 26, 46, 0.95);
+      }
+
+      /* Vehicle icons styling */
+      .vehicle-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <div class="info-panel">
+      <h2>🚌 София Транспорт</h2>
+      <p>Реално време позиции</p>
+      <div class="vehicle-count" id="vehicleCount">Зареждане...</div>
+    </div>
+
+    <script type="module">
+      import L from "https://cdn.skypack.dev/leaflet@1.9.4";
+      import GtfsRealtimeBindings from "https://cdn.skypack.dev/gtfs-realtime-bindings";
+
+      // Инициализиране на картата с тъмен стил
+      const map = L.map("map", {
+        zoomControl: true,
+      }).setView([42.6977, 23.3219], 13);
+
+      // CartoDB Dark Matter tile layer за по-модерен вид
+      L.tileLayer(
+        "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+        {
+          attribution: "© OpenStreetMap © CartoDB",
+          subdomains: "abcd",
+          maxZoom: 19,
+        }
+      ).addTo(map);
+
+      // По-големи и по-добри SVG икони за различните типове транспорт
+      const createVehicleIcon = (type) => {
+        const icons = {
+          bus: {
+            color: "#4ecdc4",
+            svg: `<svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="12" cy="12" r="11" fill="#4ecdc4" opacity="0.2"/>
+            <rect x="6" y="7" width="12" height="10" rx="2" fill="#4ecdc4"/>
+            <rect x="8" y="9" width="3" height="4" rx="0.5" fill="#0f0f1e"/>
+            <rect x="13" y="9" width="3" height="4" rx="0.5" fill="#0f0f1e"/>
+            <circle cx="8.5" cy="17" r="1.2" fill="#0f0f1e"/>
+            <circle cx="15.5" cy="17" r="1.2" fill="#0f0f1e"/>
+            <rect x="10" y="5" width="4" height="2" rx="1" fill="#4ecdc4"/>
+          </svg>`,
+          },
+          tram: {
+            color: "#ff6b6b",
+            svg: `<svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="12" cy="12" r="11" fill="#ff6b6b" opacity="0.2"/>
+            <rect x="7" y="6" width="10" height="11" rx="1.5" fill="#ff6b6b"/>
+            <rect x="8.5" y="8" width="3" height="5" rx="0.5" fill="#0f0f1e"/>
+            <rect x="12.5" y="8" width="3" height="5" rx="0.5" fill="#0f0f1e"/>
+            <circle cx="9.5" cy="17" r="1" fill="#0f0f1e"/>
+            <circle cx="14.5" cy="17" r="1" fill="#0f0f1e"/>
+            <line x1="9" y1="4" x2="9" y2="6" stroke="#ff6b6b" stroke-width="1.5"/>
+            <line x1="15" y1="4" x2="15" y2="6" stroke="#ff6b6b" stroke-width="1.5"/>
+          </svg>`,
+          },
+          trolleybus: {
+            color: "#ffd93d",
+            svg: `<svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="12" cy="12" r="11" fill="#ffd93d" opacity="0.2"/>
+            <rect x="6.5" y="7" width="11" height="10" rx="1.5" fill="#ffd93d"/>
+            <rect x="8" y="9" width="3.5" height="4" rx="0.5" fill="#0f0f1e"/>
+            <rect x="12.5" y="9" width="3.5" height="4" rx="0.5" fill="#0f0f1e"/>
+            <circle cx="9" cy="17" r="1.2" fill="#0f0f1e"/>
+            <circle cx="15" cy="17" r="1.2" fill="#0f0f1e"/>
+            <line x1="10" y1="4" x2="10" y2="7" stroke="#ffd93d" stroke-width="1.5"/>
+            <line x1="14" y1="4" x2="14" y2="7" stroke="#ffd93d" stroke-width="1.5"/>
+            <circle cx="10" cy="4" r="1" fill="#ffd93d"/>
+            <circle cx="14" cy="4" r="1" fill="#ffd93d"/>
+          </svg>`,
+          },
+          default: {
+            color: "#a3a3a3",
+            svg: `<svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="12" cy="12" r="11" fill="#a3a3a3" opacity="0.2"/>
+            <circle cx="12" cy="12" r="6" fill="#a3a3a3"/>
+          </svg>`,
+          },
+        };
+
+        return icons[type] || icons.default;
+      };
+
+      const getVehicleType = (routeId) => {
+        if (!routeId || routeId === "unknown") return "default";
+
+        const prefix = routeId.substring(0, 2).toUpperCase();
+        if (prefix === "TB") return "tram";
+        if (prefix === "TM") return "trolleybus";
+        if (prefix.startsWith("A")) return "bus";
+
+        return "default";
+      };
+
+      const createIcon = (routeId) => {
+        const type = getVehicleType(routeId);
+        const iconData = createVehicleIcon(type);
+
+        return L.divIcon({
+          className: "vehicle-icon",
+          html: iconData.svg,
+          iconSize: [40, 40],
+          iconAnchor: [20, 20],
+          popupAnchor: [0, -20],
+        });
+      };
+
+      let vehicleMarkers = new Map();
+
+      // Плавна анимация на маркер
+      function animateMarkerMove(marker, newLatLng, durationMs = 1000) {
+        const startPos = marker.getLatLng();
+        const endPos = newLatLng;
+        const startTime = performance.now();
+
+        function step(now) {
+          const elapsed = now - startTime;
+          if (elapsed < durationMs) {
+            const t = elapsed / durationMs;
+            const lat = startPos.lat + (endPos.lat - startPos.lat) * t;
+            const lng = startPos.lng + (endPos.lng - startPos.lng) * t;
+            marker.setLatLng([lat, lng]);
+            requestAnimationFrame(step);
+          } else {
+            marker.setLatLng(endPos);
+          }
+        }
+        requestAnimationFrame(step);
+      }
+
+      async function fetchVehiclePositions() {
+        const url = "https://gtfs.sofiatraffic.bg/api/v1/vehicle-positions";
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("Network response not ok");
+        const buffer = await response.arrayBuffer();
+        const feed = GtfsRealtimeBindings.transit_realtime.FeedMessage.decode(
+          new Uint8Array(buffer)
+        );
+
+        const vehicles = [];
+        feed.entity.forEach((entity) => {
+          if (entity.vehicle && entity.vehicle.position) {
+            vehicles.push({
+              id: entity.vehicle.vehicle?.id || "unknown",
+              route: entity.vehicle.trip?.routeId || "unknown",
+              lat: entity.vehicle.position.latitude,
+              lon: entity.vehicle.position.longitude,
+              timestamp: entity.vehicle.timestamp || 0,
+            });
+          }
+        });
+        return vehicles;
+      }
+
+      function updateMap(vehicles) {
+        const currentIds = new Set(vehicles.map((v) => v.id));
+
+        // Премахни маркери без активни превозни средства
+        vehicleMarkers.forEach((marker, id) => {
+          if (!currentIds.has(id)) {
+            map.removeLayer(marker);
+            vehicleMarkers.delete(id);
+          }
+        });
+
+        vehicles.forEach((vehicle) => {
+          const { id, lat, lon, route } = vehicle;
+          const newLatLng = L.latLng(lat, lon);
+          const vehicleType = getVehicleType(route);
+          const typeLabel =
+            vehicleType === "bus"
+              ? "Автобус"
+              : vehicleType === "tram"
+              ? "Трамвай"
+              : vehicleType === "trolleybus"
+              ? "Тролейбус"
+              : "Превозно средство";
+
+          if (vehicleMarkers.has(id)) {
+            animateMarkerMove(vehicleMarkers.get(id), newLatLng);
+          } else {
+            const marker = L.marker(newLatLng, { icon: createIcon(route) })
+              .bindPopup(`
+              <strong>${typeLabel}</strong><br>
+              <strong>Маршрут:</strong> ${route}<br>
+              <strong>ID:</strong> ${id}
+            `);
+            marker.addTo(map);
+            vehicleMarkers.set(id, marker);
+          }
+        });
+
+        // Обнови броя на превозните средства
+        document.getElementById(
+          "vehicleCount"
+        ).textContent = `${vehicles.length} превозни средства`;
+      }
+
+      async function refresh() {
+        try {
+          const vehicles = await fetchVehiclePositions();
+          updateMap(vehicles);
+        } catch (err) {
+          console.error("Failed to fetch vehicle positions:", err);
+          document.getElementById("vehicleCount").textContent =
+            "Грешка при зареждане";
+        }
+      }
+
+      refresh();
+      setInterval(refresh, 5000);
+    </script>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  </body>
+</html>
